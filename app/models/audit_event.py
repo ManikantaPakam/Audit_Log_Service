@@ -5,10 +5,14 @@ from datetime import datetime, timezone
 from sqlalchemy import (
     BigInteger,
     DateTime,
+    Index,
     String,
     UniqueConstraint,
+    func,
 )
+
 from sqlalchemy.dialects.postgresql import JSONB, UUID
+
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -22,6 +26,17 @@ class AuditEvent(Base):
         UniqueConstraint(
             "sequence_number",
             name="uq_audit_events_sequence_number",
+        ),
+        Index("ix_audit_events_actor_id", "actor_id"),
+        Index(
+            "ix_audit_events_resource",
+            "resource_type",
+            "resource_id",
+        ),
+        Index("ix_audit_events_event_type", "event_type"),
+        Index(
+            "ix_audit_events_timestamp",
+            "event_timestamp",
         ),
     )
 
@@ -64,7 +79,6 @@ class AuditEvent(Base):
     event_timestamp: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
     )
 
     content_hash: Mapped[str] = mapped_column(
@@ -84,6 +98,11 @@ class AuditEvent(Base):
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
+        server_default=func.now(),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
     )
