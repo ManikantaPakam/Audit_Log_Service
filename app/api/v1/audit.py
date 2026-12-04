@@ -1,5 +1,6 @@
 from datetime import datetime
-
+from app.schemas.retention import RetentionArchiveResponse
+from app.services.retention_service import archive_expired_events
 from fastapi import (
     APIRouter,
     Depends,
@@ -122,3 +123,44 @@ def verify_audit_chain(
     result = AuditService.verify_chain(db)
 
     return result
+
+
+@router.post(
+    "/audit/retention/archive",
+    response_model=RetentionArchiveResponse,
+)
+def archive_audit_events(
+    db: Session = Depends(get_db),
+):
+    """
+    Archive audit events older than the configured retention period.
+    """
+
+    try:
+        result = archive_expired_events(db)
+
+        if result["archived_count"] == 0:
+            message = "No expired audit events found."
+
+        else:
+            message = (
+                f"Successfully archived "
+                f"{result['archived_count']} audit events."
+            )
+
+        return {
+            **result,
+            "message": message,
+        }
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to archive audit events.",
+        )
