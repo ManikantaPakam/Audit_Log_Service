@@ -7,20 +7,19 @@ venv/
 
 # Python cache
 __pycache__/
-*.pyc
+*.py[cod]
 
-# Pytest
+# Testing
 .pytest_cache/
-
-# Ruff
-.ruff_cache/
+.coverage
+htmlcov/
 
 # IDE
 .vscode/
 .idea/
 
-# OS files
+# OS
 .DS_Store
 
-# Generated audit exports
-audit_export.json
+# Logs
+*.log
