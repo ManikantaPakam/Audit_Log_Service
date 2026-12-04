@@ -10,7 +10,7 @@ from app.core.config import settings
 from app.core.database import Base, get_db
 
 from app.main import app
-
+from app.models.audit_event_lifecycle import AuditEventLifecycle
 from app.models.audit_event import AuditEvent
 from app.models.chain_state import ChainState
 
@@ -65,18 +65,24 @@ def db_session():
     db = TestingSessionLocal()
 
     try:
-        # Remove old test records.
+        # Step 1: Delete child records first.
+        db.execute(delete(AuditEventLifecycle))
+
+        # Step 2: Delete parent audit event records.
         db.execute(delete(AuditEvent))
+
+        # Step 3: Reset the chain state.
         db.execute(delete(ChainState))
 
-        # Initialize the hash chain.
-        chain_state = ChainState(
+        # Step 4: Re-create the initial chain state.
+        initial_chain_state = ChainState(
             id=CHAIN_STATE_ID,
             last_sequence_number=0,
             last_record_hash=GENESIS_HASH,
         )
 
-        db.add(chain_state)
+        db.add(initial_chain_state)
+
         db.commit()
 
         yield db

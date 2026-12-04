@@ -8,7 +8,7 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column
-
+from datetime import datetime
 from app.core.database import Base
 
 
@@ -30,7 +30,7 @@ class AuditEventLifecycle(Base):
         default="ARCHIVED",
     )
 
-    archived_at: Mapped[object] = mapped_column(
+    archived_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
@@ -41,7 +41,7 @@ class AuditEventLifecycle(Base):
         nullable=False,
     )
 
-    created_at: Mapped[object] = mapped_column(
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),

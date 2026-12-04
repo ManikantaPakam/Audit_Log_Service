@@ -126,7 +126,7 @@ def verify_audit_chain(
 
 
 @router.post(
-    "/audit/retention/archive",
+    "/retention/archive",
     response_model=RetentionArchiveResponse,
 )
 def archive_audit_events(
