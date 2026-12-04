@@ -1,0 +1,3 @@
+GENESIS_HASH = "0" * 64
+
+CHAIN_STATE_ID = 1
