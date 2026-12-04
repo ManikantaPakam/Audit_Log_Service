@@ -37,7 +37,6 @@ def create_audit_event(
     event_data: AuditEventCreate,
     db: Session = Depends(get_db),
 ):
-
     try:
         event = AuditService.create_event(
             db=db,
@@ -83,7 +82,6 @@ def get_audit_events(
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ):
-
     if (
         from_timestamp
         and to_timestamp
@@ -121,7 +119,6 @@ def get_audit_events(
 def verify_audit_chain(
     db: Session = Depends(get_db),
 ):
-
     result = AuditService.verify_chain(db)
 
     return result
