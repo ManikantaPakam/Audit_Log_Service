@@ -1,6 +1,5 @@
 from datetime import datetime
-from app.schemas.retention import RetentionArchiveResponse
-from app.services.retention_service import archive_expired_events
+
 from fastapi import (
     APIRouter,
     Depends,
@@ -20,7 +19,16 @@ from app.schemas.audit import (
     AuditVerificationResponse,
 )
 
+from app.schemas.retention import RetentionArchiveResponse
+
+from app.schemas.redaction import (
+    RedactionCreate,
+    RedactionResponse,
+)
+
 from app.services.audit_service import AuditService
+from app.services.retention_service import archive_expired_events
+from app.services.redaction_service import RedactionService
 
 
 router = APIRouter(
@@ -39,16 +47,14 @@ def create_audit_event(
     db: Session = Depends(get_db),
 ):
     try:
-        event = AuditService.create_event(
+        return AuditService.create_event(
             db=db,
             event_data=event_data,
         )
 
-        return event
-
     except RuntimeError as exc:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=500,
             detail=str(exc),
         )
 
@@ -59,37 +65,23 @@ def create_audit_event(
 )
 def get_audit_events(
     actor_id: str | None = Query(default=None, alias="actorId"),
-    resource_type: str | None = Query(
-        default=None,
-        alias="resourceType",
-    ),
-    resource_id: str | None = Query(
-        default=None,
-        alias="resourceId",
-    ),
-    event_type: str | None = Query(
-        default=None,
-        alias="eventType",
-    ),
-    from_timestamp: datetime | None = Query(
-        default=None,
-        alias="from",
-    ),
-    to_timestamp: datetime | None = Query(
-        default=None,
-        alias="to",
-    ),
+    resource_type: str | None = Query(default=None, alias="resourceType"),
+    resource_id: str | None = Query(default=None, alias="resourceId"),
+    event_type: str | None = Query(default=None, alias="eventType"),
+    from_timestamp: datetime | None = Query(default=None, alias="from"),
+    to_timestamp: datetime | None = Query(default=None, alias="to"),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ):
+
     if (
         from_timestamp
         and to_timestamp
         and from_timestamp > to_timestamp
     ):
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=400,
             detail="'from' timestamp must be before 'to' timestamp.",
         )
 
@@ -105,12 +97,55 @@ def get_audit_events(
         offset=offset,
     )
 
+    # Apply redaction overlay only to API response data.
+    redacted_events = RedactionService.apply_redactions(
+        db=db,
+        events=events,
+    )
+
     return {
         "total": total,
         "limit": limit,
         "offset": offset,
-        "events": events,
+        "events": redacted_events,
     }
+
+
+@router.post(
+    "/events/{sequence_number}/redactions",
+    response_model=RedactionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_event_redaction(
+    sequence_number: int,
+    request: RedactionCreate,
+    db: Session = Depends(get_db),
+):
+
+    try:
+        return RedactionService.create_redaction(
+            db=db,
+            sequence_number=sequence_number,
+            request=request,
+        )
+
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc),
+        )
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to create redaction record.",
+        )
 
 
 @router.get(
@@ -120,9 +155,7 @@ def get_audit_events(
 def verify_audit_chain(
     db: Session = Depends(get_db),
 ):
-    result = AuditService.verify_chain(db)
-
-    return result
+    return AuditService.verify_chain(db)
 
 
 @router.post(
@@ -132,16 +165,12 @@ def verify_audit_chain(
 def archive_audit_events(
     db: Session = Depends(get_db),
 ):
-    """
-    Archive audit events older than the configured retention period.
-    """
 
     try:
         result = archive_expired_events(db)
 
         if result["archived_count"] == 0:
             message = "No expired audit events found."
-
         else:
             message = (
                 f"Successfully archived "

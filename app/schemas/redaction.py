@@ -1,5 +1,6 @@
 from datetime import datetime
 from uuid import UUID
+import re
 
 from pydantic import Field, field_validator
 
@@ -25,35 +26,24 @@ class RedactionCreate(AuditSchema):
 
     @field_validator("redacted_fields")
     @classmethod
-    def validate_redacted_fields(
-        cls,
-        fields: list[str],
-    ) -> list[str]:
+    def validate_redacted_fields(cls, fields: list[str]) -> list[str]:
 
         if not fields:
-            raise ValueError(
-                "At least one field must be provided for redaction."
-            )
+            raise ValueError("At least one field is required.")
+
+        if len(fields) != len(set(fields)):
+            raise ValueError("Duplicate redaction paths are not allowed.")
 
         for path in fields:
 
             if not path.startswith("/") or path == "/":
-                raise ValueError(
-                    f"Invalid JSON Pointer path: {path}"
-                )
+                raise ValueError(f"Invalid JSON Pointer path: {path}")
 
             if path.endswith("/"):
-                raise ValueError(
-                    f"Invalid JSON Pointer path: {path}"
-                )
+                raise ValueError(f"Empty path segments are not supported: {path}")
 
-            if "~" in path:
-                import re
-
-                if re.search(r"~(?![01])", path):
-                    raise ValueError(
-                        f"Invalid JSON Pointer escape sequence: {path}"
-                    )
+            if re.search(r"~(?![01])", path):
+                raise ValueError(f"Invalid JSON Pointer escape sequence: {path}")
 
         return fields
 
@@ -61,22 +51,19 @@ class RedactionCreate(AuditSchema):
     @classmethod
     def validate_non_empty_strings(cls, value: str) -> str:
 
-        if not value.strip():
+        value = value.strip()
+
+        if not value:
             raise ValueError("This field cannot be empty.")
 
-        return value.strip()
+        return value
 
 
 class RedactionResponse(AuditSchema):
 
     id: UUID
-
     sequence_number: int
-
     redacted_fields: list[str]
-
     reason: str
-
     redacted_by: str
-
     created_at: datetime
