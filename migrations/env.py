@@ -9,6 +9,7 @@ from app.models import (
     AuditEvent,
     ChainState,
     AuditEventLifecycle,
+    AuditRedactionRecord,
 )
 
 
