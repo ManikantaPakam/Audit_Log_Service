@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from app.api.v1.health import router as health_router
 from app.api.v1.audit import router as audit_router
+from app.api.v1.compliance import router as compliance_router
 from app.core.config import settings
 
 
@@ -18,6 +19,11 @@ app.include_router(
 
 app.include_router(
     audit_router,
+    prefix="/api/v1",
+)
+
+app.include_router(
+    compliance_router,
     prefix="/api/v1",
 )
 
