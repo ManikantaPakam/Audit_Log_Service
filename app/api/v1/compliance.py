@@ -1,14 +1,11 @@
 from datetime import datetime
-
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-
+from app.core.validators import validate_timezone_aware
 from app.core.database import get_db
-
 from app.schemas.compliance import (
     ComplianceAccessReportResponse,
 )
-
 from app.services.compliance_service import ComplianceService
 
 
@@ -70,6 +67,8 @@ def get_account_access_report(
             )
 
     try:
+        validate_timezone_aware(from_timestamp, "from")
+        validate_timezone_aware(to_timestamp, "to")
         return ComplianceService.generate_access_report(
             db=db,
             from_timestamp=from_timestamp,

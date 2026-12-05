@@ -247,3 +247,26 @@ def test_compliance_report_rejects_invalid_date_range(client):
     )
 
     assert response.status_code == 400
+
+
+def test_compliance_api_rejects_naive_timestamp(client):
+
+    response = client.get(
+        "/api/v1/compliance/reports/access",
+        params={
+            "from": "2026-12-05T10:00:00",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "timezone" in response.json()["detail"].lower()
+
+
+def test_compliance_api_rejects_invalid_limit(client):
+
+    response = client.get(
+        "/api/v1/compliance/reports/access",
+        params={"limit": 0},
+    )
+
+    assert response.status_code == 422

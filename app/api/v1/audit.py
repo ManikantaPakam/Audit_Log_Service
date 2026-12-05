@@ -27,7 +27,7 @@ from app.schemas.export import (
     ExportBundleVerificationRequest,
     ExportBundleVerificationResponse,
 )
-
+from app.core.validators import validate_timezone_aware
 from app.services.export_service import ExportService
 
 
@@ -75,9 +75,19 @@ def get_audit_events(
     db: Session = Depends(get_db),
 ):
 
+    try:
+        validate_timezone_aware(from_timestamp, "from")
+        validate_timezone_aware(to_timestamp, "to")
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        )
+
     if (
-        from_timestamp
-        and to_timestamp
+        from_timestamp is not None
+        and to_timestamp is not None
         and from_timestamp > to_timestamp
     ):
         raise HTTPException(

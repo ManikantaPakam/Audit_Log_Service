@@ -34,8 +34,16 @@ def archive_expired_events(
     if as_of is None:
         as_of = datetime.now(timezone.utc)
 
-    elif as_of.tzinfo is None:
-        as_of = as_of.replace(tzinfo=timezone.utc)
+    elif not isinstance(as_of, datetime):
+        raise TypeError("as_of must be a datetime object.")
+
+    elif as_of.tzinfo is None or as_of.utcoffset() is None:
+        raise ValueError(
+            "as_of must contain valid timezone information."
+        )
+
+    else:
+        as_of = as_of.astimezone(timezone.utc)
 
     cutoff_timestamp = as_of - timedelta(days=retention_days)
 

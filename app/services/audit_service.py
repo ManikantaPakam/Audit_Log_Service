@@ -181,9 +181,33 @@ class AuditService:
             CHAIN_STATE_ID,
         )
 
+        # Chain state must exist even when there are no events.
+        if chain_state is None:
+            return {
+                "is_valid": False,
+                "total_records": len(events),
+                "verified_records": 0,
+                "first_invalid_sequence": None,
+                "violation_type": "chain_state_missing",
+                "message": "Chain state record is missing.",
+            }
+
+        if (
+            chain_state.last_sequence_number < 0
+            or not isinstance(chain_state.last_record_hash, str)
+            or len(chain_state.last_record_hash) != 64
+        ):
+            return {
+                "is_valid": False,
+                "total_records": len(events),
+                "verified_records": 0,
+                "first_invalid_sequence": None,
+                "violation_type": "chain_state_invalid",
+                "message": "Chain state contains invalid values.",
+            }
+
         expected_sequence = 1
         expected_previous_hash = GENESIS_HASH
-
         verified_records = 0
 
         for event in events:
@@ -229,9 +253,7 @@ class AuditService:
                     "verified_records": verified_records,
                     "first_invalid_sequence": event.sequence_number,
                     "violation_type": "content_hash_mismatch",
-                    "message": (
-                        "Event content has been modified."
-                    ),
+                    "message": "Event content has been modified.",
                 }
 
             calculated_record_hash = generate_record_hash(
@@ -256,28 +278,9 @@ class AuditService:
             expected_sequence += 1
             verified_records += 1
 
-        # Check database chain state against the verified records.
-        if chain_state is None:
-            if events:
-                return {
-                    "is_valid": False,
-                    "total_records": len(events),
-                    "verified_records": verified_records,
-                    "first_invalid_sequence": None,
-                    "violation_type": "chain_state_missing",
-                    "message": "Chain state record is missing.",
-                }
-
-            expected_last_sequence = 0
-            expected_last_hash = GENESIS_HASH
-
-        else:
-            expected_last_sequence = chain_state.last_sequence_number
-            expected_last_hash = chain_state.last_record_hash
-
         actual_last_sequence = len(events)
 
-        if expected_last_sequence != actual_last_sequence:
+        if chain_state.last_sequence_number != actual_last_sequence:
             return {
                 "is_valid": False,
                 "total_records": len(events),
@@ -289,7 +292,7 @@ class AuditService:
                 ),
             }
 
-        if expected_last_hash != expected_previous_hash:
+        if chain_state.last_record_hash != expected_previous_hash:
             return {
                 "is_valid": False,
                 "total_records": len(events),

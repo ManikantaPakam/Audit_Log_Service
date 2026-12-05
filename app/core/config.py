@@ -5,7 +5,7 @@ class Settings(BaseSettings):
 
     APP_NAME: str = "Audit Log Service"
     APP_VERSION: str = "1.0.0"
-    DEBUG: bool = True
+    DEBUG: bool = False
 
     DATABASE_URL: str
 

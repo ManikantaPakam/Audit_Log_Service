@@ -290,3 +290,26 @@ def test_invalid_event_payload_returns_422(client):
     )
 
     assert response.status_code == 422
+
+
+def test_audit_api_rejects_naive_timestamp(client):
+
+    response = client.get(
+        f"{BASE_URL}/events",
+        params={
+            "from": "2026-12-05T10:00:00",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "timezone" in response.json()["detail"].lower()
+
+
+def test_audit_api_rejects_invalid_pagination(client):
+
+    response = client.get(
+        f"{BASE_URL}/events",
+        params={"limit": 0},
+    )
+
+    assert response.status_code == 422

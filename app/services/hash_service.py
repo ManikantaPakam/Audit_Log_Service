@@ -6,10 +6,18 @@ from uuid import UUID
 
 
 def normalize_timestamp(value: datetime) -> str:
+    """
+    Normalize a timezone-aware datetime to UTC ISO format.
 
-    if value.tzinfo is None:
+    Naive datetimes are rejected to avoid inconsistent hash generation.
+    """
+
+    if not isinstance(value, datetime):
+        raise TypeError("Timestamp must be a datetime object.")
+
+    if value.tzinfo is None or value.utcoffset() is None:
         raise ValueError(
-            "Timestamp must contain timezone information"
+            "Timestamp must contain valid timezone information."
         )
 
     utc_value = value.astimezone(timezone.utc)
@@ -18,6 +26,14 @@ def normalize_timestamp(value: datetime) -> str:
 
 
 def canonical_json(data: dict) -> str:
+    """
+    Convert data into deterministic JSON.
+
+    - Sort dictionary keys.
+    - Remove unnecessary whitespace.
+    - Preserve Unicode characters.
+    - Reject NaN and Infinity.
+    """
 
     return json.dumps(
         data,
@@ -29,6 +45,7 @@ def canonical_json(data: dict) -> str:
 
 
 def generate_sha256(data: dict) -> str:
+    """Generate SHA-256 hash from canonical JSON."""
 
     serialized_data = canonical_json(data)
 
@@ -46,6 +63,7 @@ def generate_content_hash(
     payload: dict,
     event_timestamp: datetime,
 ) -> str:
+    """Generate hash representing the complete audit event content."""
 
     event_content = {
         "id": str(event_id),
@@ -54,9 +72,7 @@ def generate_content_hash(
         "resource_type": resource_type,
         "resource_id": resource_id,
         "payload": payload,
-        "event_timestamp": normalize_timestamp(
-            event_timestamp
-        ),
+        "event_timestamp": normalize_timestamp(event_timestamp),
     }
 
     return generate_sha256(event_content)
@@ -67,6 +83,7 @@ def generate_record_hash(
     previous_hash: str,
     content_hash: str,
 ) -> str:
+    """Generate hash linking an event to the previous chain record."""
 
     record_data = {
         "sequence_number": sequence_number,

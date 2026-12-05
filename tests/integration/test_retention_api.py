@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta, timezone
-
+import pytest
 from sqlalchemy import select
-
 from app.models.audit_event import AuditEvent
 from app.models.audit_event_lifecycle import AuditEventLifecycle
 from app.services.retention_service import archive_expired_events
@@ -165,3 +164,14 @@ def test_hash_chain_remains_valid_after_archiving(
 
     assert verification_response.status_code == 200
     assert verification_response.json()["isValid"] is True
+
+
+def test_retention_rejects_naive_reference_timestamp(db_session):
+
+    naive_timestamp = datetime(2026, 12, 5, 10, 0, 0)
+
+    with pytest.raises(ValueError, match="timezone"):
+        archive_expired_events(
+            db=db_session,
+            as_of=naive_timestamp,
+        )
