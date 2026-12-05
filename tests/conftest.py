@@ -10,8 +10,10 @@ from app.core.config import settings
 from app.core.database import Base, get_db
 
 from app.main import app
-from app.models.audit_event_lifecycle import AuditEventLifecycle
+
 from app.models.audit_event import AuditEvent
+from app.models.audit_event_lifecycle import AuditEventLifecycle
+from app.models.audit_redaction_record import AuditRedactionRecord
 from app.models.chain_state import ChainState
 
 from app.core.constants import (
@@ -65,16 +67,18 @@ def db_session():
     db = TestingSessionLocal()
 
     try:
-        # Step 1: Delete child records first.
+        # Delete redaction records first.
+        db.execute(delete(AuditRedactionRecord))
+
+        # Delete lifecycle records.
         db.execute(delete(AuditEventLifecycle))
 
-        # Step 2: Delete parent audit event records.
+        # Delete audit events.
         db.execute(delete(AuditEvent))
 
-        # Step 3: Reset the chain state.
+        # Reset chain state.
         db.execute(delete(ChainState))
 
-        # Step 4: Re-create the initial chain state.
         initial_chain_state = ChainState(
             id=CHAIN_STATE_ID,
             last_sequence_number=0,
