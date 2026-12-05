@@ -1,321 +1,149 @@
-# Assumptions and Ambiguity Analysis
+# Assumptions and Architecture Decisions
 
-**Project:** AI-Assisted Software Engineering System --- Audit Log
-Service\
-**Phase:** 2 --- Ambiguity & Assumption Analysis\
-**Status:** Proposed decisions; to be reviewed and finalized during
-architecture design.
+**Project:** Audit Log Service  
+**Phase:** 2 - Ambiguity and Assumption Analysis  
+**Status:** Implemented prototype decisions documented; remaining limitations identified.
 
 ## 1. Purpose
 
-This document records ambiguities identified in the assessment
-requirements, clarification questions, working assumptions, and proposed
-engineering decisions. It distinguishes requirements explicitly stated
-in the assessment from decisions made to make the prototype
-implementable.
+This document records the ambiguities identified in the assessment and the decisions made during implementation.
 
-## 2. Scenario A --- Core Audit Log Service
+It distinguishes implemented decisions from unresolved requirements and prototype limitations.
 
-  -----------------------------------------------------------------------------
-  ID                Ambiguity         Clarification     Proposed working
-                                      question          assumption / decision
-  ----------------- ----------------- ----------------- -----------------------
-  AMB-01            Timestamp source  Is the timestamp  Use a server-assigned
-                                      supplied by the   event timestamp for the
-                                      caller or         prototype. Document
-                                      assigned by the   that this is the
-                                      service?          selected option
-                                                        permitted by the
-                                                        assessment.
+## 2. Scenario A - Core Audit Log Service
 
-  AMB-02            Event type format Is `eventType` an Accept a non-empty
-                                      enum or an open   string initially;
-                                      string?           define validation rules
-                                                        and document supported
-                                                        examples.
+| ID | Topic | Implemented Decision | Status |
+|---|---|---|---|
+| AMB-01 | Timestamp source | Server assigns the event timestamp in UTC. | Implemented |
+| AMB-02 | Event type | Event type is accepted as a string; access classification uses configured patterns. | Implemented |
+| AMB-03 | Payload | Structured JSON payload is stored in PostgreSQL JSONB. | Implemented |
+| AMB-04 | Hash algorithm | SHA-256 is used. | Implemented |
+| AMB-05 | Hashed content | Canonical JSON includes event ID, event type, actor, resource type, resource ID, payload, and normalized timestamp. | Implemented |
+| AMB-06 | Genesis value | A fixed 64-character zero hash is used. | Implemented |
+| AMB-07 | Concurrent writes | Chain-state row is locked using SELECT FOR UPDATE within a transaction. | Implemented |
+| AMB-08 | Chain scope | One global audit chain is maintained. | Implemented |
+| AMB-09 | Verification scope | Verification walks the complete chain. | Implemented |
+| AMB-10 | Pagination | Limit/offset pagination is implemented. | Implemented |
+| AMB-11 | Query ordering | Audit events are returned in ascending sequence order. | Implemented |
+| AMB-12 | Tampering detection | Verification checks sequence continuity, previous hashes, content hashes, record hashes, and chain-state consistency. | Implemented |
 
-  AMB-03            Payload           What payload      Accept a structured
-                    constraints       types and maximum JSON object, validate
-                                      sizes are         it, and establish a
-                                      allowed?          documented
-                                                        application-level size
-                                                        limit during design.
+### Additional implementation details
 
-  AMB-04            Hash algorithm    Which             Use SHA-256 for the
-                                      cryptographic     prototype and document
-                                      hash algorithm is the choice.
-                                      required?         
+- Canonical JSON uses sorted keys and compact separators.
+- UTF-8 encoding is used for hash input.
+- Non-finite JSON numbers are rejected.
+- Timestamps must be timezone-aware and are normalized to UTC.
+- Event creation and chain-state updates occur within one database transaction.
+- The chain-state row is locked to serialize sequence assignment.
+- Audit events are exposed through create and query APIs; no audit event update/delete API is implemented.
 
-  AMB-05            Hashed content    Which fields form Define a deterministic
-                                      the record's      canonical
-                                      content hash?     representation of the
-                                                        event fields, including
-                                                        the chosen timestamp,
-                                                        before hashing.
+## 3. Scenario B - Retention, Redaction, and Export
 
-  AMB-06            Genesis value     What value        Define and document a
-                                      represents the    fixed genesis value.
-                                      predecessor of    
-                                      the first record? 
+| ID | Topic | Implemented Decision | Status |
+|---|---|---|---|
+| AMB-13 | Retention duration | Configurable RETENTION_DAYS; default is 180 days. | Implemented |
+| AMB-14 | Archive location | Archive state is stored as lifecycle metadata in the same PostgreSQL database. | Implemented |
+| AMB-15 | Soft deletion | Events are marked ARCHIVED; original event records remain stored. | Implemented |
+| AMB-16 | Archived-chain verification | Archived events remain part of the original hash chain and are included in verification. | Implemented |
+| AMB-17 | Redaction scope | JSON Pointer paths identify payload fields to mask. | Implemented |
+| AMB-18 | Original content | Original payload is preserved; API responses apply a redaction overlay. | Implemented |
+| AMB-19 | Redaction cryptography | No cryptographic erasure or commitment scheme is implemented. | Partially implemented |
+| AMB-20 | Export format | JSON export bundles are used. | Implemented |
+| AMB-21 | Export subset proof | Bundle includes chain metadata for the complete sequence and selected event data. | Implemented |
+| AMB-22 | Bundle tampering | Export verifier validates chain relationships, hashes, selected events, and bundle structure. | Implemented with limitations |
 
-  AMB-07            Concurrent writes How are           Use a database
-                                      simultaneous      transaction and an
-                                      writes serialized explicit
-                                      into one chain?   serialization/locking
-                                                        strategy so sequence
-                                                        assignment and
-                                                        predecessor selection
-                                                        are atomic. Final
-                                                        mechanism is an
-                                                        architecture decision.
+### Retention decision
 
-  AMB-08            Chain scope       Is there one      Start with one global
-                                      global chain or   chain for the prototype
-                                      separate chains?  unless architecture
-                                                        analysis identifies a
-                                                        correctness or
-                                                        scalability reason to
-                                                        change it.
+The retention service identifies eligible events and inserts ARCHIVED lifecycle metadata.
 
-  AMB-09            Verification      Does verification The `/audit/verify`
-                    scope             cover the full    endpoint walks the full
-                                      chain or a        chain, as specified by
-                                      subset?           the assessment.
+It does not:
+- Move events to external cold storage.
+- Physically delete events.
+- Remove archived events from the primary hash chain.
 
-  AMB-10            Pagination method Is offset or      Select a deterministic
-                                      cursor pagination pagination strategy
-                                      expected?         during API design;
-                                                        ensure stable ordering
-                                                        and document
-                                                        trade-offs.
+### Redaction decision
 
-  AMB-11            Query ordering    In what order are Return records in a
-                                      records returned? deterministic order,
-                                                        preferably by chain
-                                                        sequence number.
+Redaction is an API-level masking overlay.
 
-  AMB-12            Tampering cases   Which             Validate detection of
-                                      storage-level     content modification
-                                      changes must be   and record deletion,
-                                      detected?         and report the first
-                                                        inconsistency and
-                                                        violation type.
-  -----------------------------------------------------------------------------
+Original payloads remain unchanged in PostgreSQL. Verification uses the original stored payload.
 
-## 3. Scenario B --- Retention, Redaction, and Export
+Redaction metadata is stored separately and is not independently protected by the primary audit hash chain.
 
-  -----------------------------------------------------------------------
-  ID                Ambiguity         Clarification     Proposed working
-                                      question          assumption /
-                                                        decision
-  ----------------- ----------------- ----------------- -----------------
-  AMB-13            Retention         What is the       Make the
-                    duration          default retention retention window
-                                      period?           configurable;
-                                                        choose and
-                                                        document a
-                                                        prototype default
-                                                        during
-                                                        implementation.
+### Export decision
 
-  AMB-14            Archive location  Must archived     Use a clearly
-                                      records move to   identifiable
-                                      separate storage? archive
-                                                        representation
-                                                        for the
-                                                        prototype;
-                                                        document whether
-                                                        it remains in the
-                                                        same database.
+The export bundle contains selected events, chain proof, chain state, export filter, and verification scope.
 
-  AMB-15            Soft deletion     What does soft    Preserve the
-                    semantics         deletion mean for record and its
-                                      querying and      chain metadata;
-                                      verification?     mark its
-                                                        lifecycle state
-                                                        rather than
-                                                        physically
-                                                        deleting it.
+The verifier can validate the exported proof and selected event consistency.
 
-  AMB-16            Archived-chain    How should        Verification must
-                    verification      archived records  account for
-                                      participate in    legitimate
-                                      verification?     archival state
-                                                        without treating
-                                                        it as tampering.
-                                                        Define the exact
-                                                        verification
-                                                        traversal in
-                                                        architecture
-                                                        design.
+However, the bundle does not provide external issuer authentication, a digital signature, or an independent trusted checkpoint.
 
-  AMB-17            Redaction scope   Which payload     Support selecting
-                                      fields are        specific payload
-                                      sensitive?        fields for
-                                                        redaction;
-                                                        document the
-                                                        selection
-                                                        mechanism and
-                                                        examples.
+For redacted events, content hash recalculation from the masked payload is skipped because it differs from the original stored payload.
 
-  AMB-18            Original content  How can a hash be Do not assume
-                    unavailable       recomputed after  preserving the
-                                      a sensitive value old hash alone
-                                      is removed?       proves the
-                                                        redacted record's
-                                                        current contents.
-                                                        Choose a
-                                                        verifiable
-                                                        redaction design
-                                                        before
-                                                        implementation.
+## 4. Scenario C - Compliance Reporting
 
-  AMB-19            Redaction         Which scheme      Evaluate
-                    cryptography      preserves         cryptographic
-                                      integrity while   commitments and
-                                      protecting        other suitable
-                                      values?           approaches in
-                                                        architecture
-                                                        design. Document
-                                                        privacy,
-                                                        verification,
-                                                        key-management,
-                                                        and complexity
-                                                        trade-offs.
+| ID | Topic | Implemented Decision | Status |
+|---|---|---|---|
+| AMB-23 | Meaning of access | Configured event-type keywords identify account-access events. | Implemented with assumptions |
+| AMB-24 | Actor identity | actorId identifies the actor. | Implemented |
+| AMB-25 | Account identity | Account resources use resourceType and resourceId. | Implemented |
+| AMB-26 | Reporting period | Time-range filters are supported. | Implemented |
+| AMB-27 | Report contents | Reports include actor, resource, event type, timestamp, and outcome; raw payload is excluded. | Implemented |
+| AMB-28 | Report filters | Date, actor, resource, event type, status, and pagination filters are supported. | Implemented |
+| AMB-29 | Regulatory framework | No specific regulatory framework is assumed or certified. | Out of scope |
+| AMB-30 | Report delivery | Reporting is exposed through an API. External regulator integration and authentication are not implemented. | Partially implemented |
 
-  AMB-20            Export format     What format       Use JSON for the
-                                      should the bundle prototype unless
-                                      use?              another format is
-                                                        justified.
+### Compliance classification assumptions
 
-  AMB-21            Export subset     How can a         Include
-                    proof             recipient verify  sufficient chain
-                                      exported records  metadata and
-                                      that are only a   define an
-                                      subset of the     independent
-                                      chain?            verification
-                                                        procedure.
+The implementation recognizes account resource types:
+- account
+- client_account
+- customer_account
 
-  AMB-22            Bundle tampering  How can bundle    Include
-                                      modification be   verifiable
-                                      detected?         integrity
-                                                        metadata and
-                                                        document the
-                                                        trust assumptions
-                                                        and limitations
-                                                        of the export
-                                                        format.
-  -----------------------------------------------------------------------
+Access event classification uses configured event-type keywords such as ACCESS, VIEW, and READ.
 
-## 4. Scenario C --- Compliance Reporting
+Outcomes are classified as:
+- SUCCESS
+- DENIED
+- UNKNOWN
 
-The assessment's starting statement is: **"Regulators need to be able to
-audit access to client account data."**
+These are application-specific classification rules, not formal legal or regulatory definitions.
 
-  -------------------------------------------------------------------------
-  ID                Ambiguity         Clarification     Proposed working
-                                      question          assumption /
-                                                        decision
-  ----------------- ----------------- ----------------- -------------------
-  AMB-23            Meaning of access Which actions     Treat account
-                                      count as access:  access as
-                                      view, search,     explicitly recorded
-                                      download, update, audit events;
-                                      or all of these?  define the
-                                                        prototype event
-                                                        types.
+## 5. Working Requirement for Scenario C
 
-  AMB-24            Actor identity    What identifies   Require an actor
-                                      the person or     identifier on each
-                                      service accessing relevant event.
-                                      the account?      
+A reviewer can retrieve account-access activity through an API using actor, resource, event type, time range, outcome, and pagination filters.
 
-  AMB-25            Account identity  How is the client Represent the
-                                      account           account as a
-                                      represented?      resource with
-                                                        resource type and
-                                                        resource ID.
+The report identifies relevant event metadata without returning raw event payloads.
 
-  AMB-26            Reporting period  What time range   Support a
-                                      do regulators     caller-specified
-                                      need?             time range.
+This is the implemented prototype interpretation of the assessment statement. It is not a regulatory certification.
 
-  AMB-27            Report contents   Which fields must Include actor,
-                                      appear in the     account/resource,
-                                      report?           event type,
-                                                        timestamp, and
-                                                        relevant permitted
-                                                        event details.
+## 6. Scope Boundaries
 
-  AMB-28            Report filters    Which filters are Support
-                                      needed?           account/resource,
-                                                        actor, and
-                                                        time-range filters
-                                                        in the prototype.
+The following are not implemented in the current prototype:
 
-  AMB-29            Regulatory        Which             No specific
-                    framework         jurisdiction or   regulation is named
-                                      regulation        in the assessment;
-                                      applies?          do not claim
-                                                        regulatory
-                                                        certification or
-                                                        compliance with an
-                                                        unnamed framework.
+1. User authentication.
+2. Role-based authorization.
+3. External regulator identity integration.
+4. Frontend user interface.
+5. Email notifications.
+6. External cold storage.
+7. Physical or cryptographic erasure of redacted values.
+8. Digital signatures and external trusted checkpoints.
+9. Formal regulatory certification.
 
-  AMB-30            Report delivery   How do regulators Provide an
-                    and access        authenticate and  API/reporting
-                                      receive reports?  capability in the
-                                                        prototype; external
-                                                        regulator identity
-                                                        integration is
-                                                        outside the initial
-                                                        scope unless later
-                                                        required.
-  -------------------------------------------------------------------------
+These items should be considered separately before production deployment.
 
-## 5. Working Clarified Requirement for Scenario C
+## 7. Remaining Ambiguities and Risks
 
-A compliance reporting capability shall allow a reviewer to retrieve
-audit records associated with access to client account data. Each
-relevant record should identify the actor, client account resource,
-event type, timestamp, and relevant event details. Reports should
-support filtering by account, actor, and time range. The underlying
-audit records must retain their tamper-evident integrity.
-
-This is a working interpretation for the prototype, not wording supplied
-verbatim by the assessment.
-
-## 6. Assumptions and Scope Boundaries
-
-1.  Account-access activity is recorded by the system as audit events.
-2.  Relevant events include an actor identifier and account resource
-    identifier.
-3.  The service assigns timestamps.
-4.  The prototype exposes report retrieval through an API.
-5.  No specific regulatory framework or certification is assumed.
-6.  Authentication, authorization/RBAC, user registration, frontend UI,
-    email notifications, and external banking/regulator integrations are
-    not explicit requirements in the assessment and are not part of the
-    initial mandatory scope. They may be considered separately as
-    optional enhancements.
-7.  Technical choices that affect integrity---especially concurrency,
-    redaction, archive verification, and export verification---must be
-    finalized through architecture analysis and tests, not treated as
-    settled merely because they appear here as proposals.
-
-## 7. Decisions Requiring Architecture Review
-
--   Atomic sequence assignment and chain append under concurrent writes.
--   Canonical serialization and exact fields included in the hash.
--   Global chain versus partitioned chains.
--   Archive-aware verification semantics.
--   Cryptographic redaction scheme and verification model.
--   Independent verification of exported subsets.
--   Pagination strategy and stable ordering.
+- Maximum permitted payload size and production payload limits require further definition.
+- Exact event-type classification depends on application-specific conventions.
+- Retention duration and legal hold requirements depend on the deployment context.
+- Redaction metadata requires stronger independent integrity protection for higher-assurance use cases.
+- Export issuer authenticity requires a trusted signing or checkpoint mechanism.
+- Pagination and export performance require load testing at production scale.
+- No specific jurisdiction or regulatory framework was supplied.
 
 ## 8. Traceability
 
-Each ambiguity/decision ID should be referenced from the architecture
-decision record, implementation task, tests, and relevant documentation
-when implemented. Update this document if a proposed assumption changes,
-including the reason and impact.
+Implementation decisions are reflected in the application services, database models, migrations, API routes, automated tests, and policy documents.
+
+Review this document whenever implementation behavior or project scope changes.
